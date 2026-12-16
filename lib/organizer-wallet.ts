@@ -555,7 +555,12 @@ export async function getOrganizerWalletSummaryData(adminSupabase: SupabaseLike,
   summary.pending_withdrawals = pendingWithdrawals
   summary.total_cashed_out = Number(processedWithdrawals.toFixed(2))
   summary.transferable_balance = transferableBalance
-  summary.available_balance = Math.max(summary.net_balance - pendingWithdrawals + transferableBalance, 0)
+  // net_balance is lifetime earnings; both pending and already-paid withdrawals
+  // must be subtracted or the balance is overstated.
+  summary.available_balance = Math.max(
+    summary.net_balance - pendingWithdrawals - processedWithdrawals + transferableBalance,
+    0,
+  )
 
   // Merge stored atomic fields from organizer_wallets when available.
   const storedWithdrawable = toNumber(walletRow?.withdrawable_balance)
