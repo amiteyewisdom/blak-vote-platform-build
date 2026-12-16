@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { ensureEventOwnedByOrganizer, requireRole } from '@/lib/api-auth'
 import { getSupabaseAdminClient } from '@/lib/server-security'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export async function GET(
   _req: Request,
@@ -50,17 +51,22 @@ export async function GET(
     return ownershipError
   }
 
-  const { data: votes, error: votesError } = await adminSupabase
-    .from('votes')
-    .select(`
-      *,
-      nominations (nominee_name)
-    `)
-    .eq('event_id', resolvedEventId)
-    .order('created_at', { ascending: false })
-
-  if (votesError) {
-    return NextResponse.json({ error: votesError.message }, { status: 500 })
+  let votes: any[]
+  try {
+    // PostgREST caps responses at ~1000 rows; page through the full list.
+    votes = await fetchAllRows<any>((from, to) =>
+      adminSupabase
+        .from('votes')
+        .select(`
+          *,
+          nominations (nominee_name)
+        `)
+        .eq('event_id', resolvedEventId)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    )
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Failed to fetch votes' }, { status: 500 })
   }
 
   return NextResponse.json({ votes: votes || [] })

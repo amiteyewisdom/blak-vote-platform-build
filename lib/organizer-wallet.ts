@@ -1,4 +1,5 @@
 import { SUPPORT_EMAIL, buildSupportWhatsAppHref } from '@/lib/support-contact'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 type SupabaseLike = {
   from: (table: string) => any
@@ -84,27 +85,6 @@ type OrganizerWithdrawalRow = {
 
 const WITHDRAWAL_PENDING_STATUSES = ['pending', 'approved', 'pending_funds']
 const PAID_PAYMENT_STATUSES = ['processed', 'success', 'paid', 'completed']
-const POSTGREST_PAGE_SIZE = 1000
-
-// PostgREST silently caps responses at ~1000 rows. Organizers with high vote
-// volume would otherwise get truncated metrics, so page through everything.
-async function fetchAllRows<T = Record<string, unknown>>(
-  makeQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
-): Promise<T[]> {
-  const rows: T[] = []
-  for (let from = 0; ; from += POSTGREST_PAGE_SIZE) {
-    const { data, error } = await makeQuery(from, from + POSTGREST_PAGE_SIZE - 1)
-    if (error) {
-      throw new Error(error.message || 'Failed to fetch rows')
-    }
-    const batch = data || []
-    rows.push(...batch)
-    if (batch.length < POSTGREST_PAGE_SIZE) {
-      break
-    }
-  }
-  return rows
-}
 
 function toNumber(value: unknown) {
   const numericValue = Number(value)

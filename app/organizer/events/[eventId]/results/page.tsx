@@ -99,21 +99,34 @@ export default function ResultsPage() {
       { columns: 'id', name: 'ID only' },
     ]
 
+    const pageSize = 1000
+
     for (const query of queries) {
       try {
-        const result = await supabase
-          .from('votes')
-          .select(query.columns)
-          .eq('event_id', eventId)
+        // PostgREST caps responses at ~1000 rows; page through the full set.
+        const rows: any[] = []
+        for (let from = 0; ; from += pageSize) {
+          const result = await supabase
+            .from('votes')
+            .select(query.columns)
+            .eq('event_id', eventId)
+            .range(from, from + pageSize - 1)
 
-        if (!result.error) {
-          return ((result.data ?? []) as any[]).map((row) => ({
-            candidate_id: row.candidate_id ?? null,
-            vote_type: row.vote_type ?? 'free',
-            quantity: row.quantity ? Math.max(1, Number(row.quantity)) : 1,
-            amount_paid: row.amount_paid ? Number(row.amount_paid) : 0,
-          }))
+          if (result.error) {
+            throw result.error
+          }
+
+          const batch = (result.data ?? []) as any[]
+          rows.push(...batch)
+          if (batch.length < pageSize) break
         }
+
+        return rows.map((row) => ({
+          candidate_id: row.candidate_id ?? null,
+          vote_type: row.vote_type ?? 'free',
+          quantity: row.quantity ? Math.max(1, Number(row.quantity)) : 1,
+          amount_paid: row.amount_paid ? Number(row.amount_paid) : 0,
+        }))
       } catch (err) {
         console.error(`✗ Votes query exception with columns: ${query.name}`, err)
       }

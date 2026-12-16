@@ -6,6 +6,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { checkRateLimit, extractClientIp } from '@/lib/server-security';
 import { isVotingOpenStatus } from '@/lib/event-status';
 import { requireRole } from '@/lib/api-auth';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 
 // Admin client used for role lookup, event validation, and process_vote RPC.
 function getAdminClient() {
@@ -55,18 +56,19 @@ async function reconcileNominationVoteCounts(
     const candidateIds = [...candidateSet];
     if (candidateIds.length === 0) continue;
 
-    const { data: voteRows, error: voteRowsError } = await supabase
-      .from('votes')
-      .select('candidate_id, quantity')
-      .eq('event_id', eventId)
-      .in('candidate_id', candidateIds);
-
-    if (voteRowsError) {
-      throw new Error(voteRowsError.message);
-    }
+    // PostgREST caps responses at ~1000 rows; page through so recounts stay accurate.
+    const voteRows = await fetchAllRows<{ candidate_id: string | null; quantity: number | null }>(
+      (from, to) =>
+        supabase
+          .from('votes')
+          .select('candidate_id, quantity')
+          .eq('event_id', eventId)
+          .in('candidate_id', candidateIds)
+          .range(from, to)
+    );
 
     const totalsByCandidate = new Map<string, number>();
-    for (const row of voteRows ?? []) {
+    for (const row of voteRows) {
       const candidateId = String((row as any).candidate_id || '');
       if (!candidateId) continue;
       const quantity = Math.max(1, Number((row as any).quantity || 1));

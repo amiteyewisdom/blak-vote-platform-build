@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireRole, ensureEventOwnedByOrganizer } from '@/lib/api-auth'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { getSupabaseAdminClient } from '@/lib/server-security'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 const querySchema = z.object({
   eventId: z.string().uuid(),
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch all required data for results page
-    const [eventResult, categoriesResult, nominationsResult, votesResult] = await Promise.all([
+    const [eventResult, categoriesResult, nominationsResult] = await Promise.all([
       supabase
         .from('events')
         .select('id, title')
@@ -56,10 +57,6 @@ export async function GET(request: NextRequest) {
         .select('id, nominee_name, photo_url, vote_count, category_id, status')
         .eq('event_id', eventId)
         .in('status', ['candidate', 'approved']),
-      supabase
-        .from('votes')
-        .select('candidate_id, vote_type, quantity, amount_paid')
-        .eq('event_id', eventId),
     ])
 
     // Check for errors
@@ -87,43 +84,28 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // For votes, try fallback if first query fails
-    let votes = votesResult.data ?? []
-    if (votesResult.error) {
-      console.error('Votes fetch error (primary):', votesResult.error)
-      
-      // Try fallback without amount_paid
-      const fallbackVotes = await supabase
-        .from('votes')
-        .select('candidate_id, vote_type, quantity')
-        .eq('event_id', eventId)
-      
-      if (fallbackVotes.error) {
-        console.error('Votes fetch error (fallback):', fallbackVotes.error)
-        // Still try with just basic columns
-        const basicVotes = await supabase
-          .from('votes')
-          .select('candidate_id, vote_type')
-          .eq('event_id', eventId)
-        
-        if (basicVotes.error) {
-          console.error('Votes fetch error (basic):', basicVotes.error)
-          votes = []
-        } else {
-          votes = (basicVotes.data ?? []).map((v: any) => ({
-            candidate_id: v.candidate_id,
-            vote_type: v.vote_type,
-            quantity: 1,
-            amount_paid: 0,
-          }))
-        }
-      } else {
-        votes = (fallbackVotes.data ?? []).map((v: any) => ({
-          candidate_id: v.candidate_id,
-          vote_type: v.vote_type,
-          quantity: v.quantity || 1,
-          amount_paid: 0,
-        }))
+    // PostgREST caps responses at ~1000 rows; page through so tallies stay complete.
+    // Fall back to narrower column sets if a column is unavailable.
+    let votes: any[] = []
+    const voteQueries = [
+      { columns: 'candidate_id, vote_type, quantity, amount_paid', map: (v: any) => ({ candidate_id: v.candidate_id, vote_type: v.vote_type, quantity: v.quantity || 1, amount_paid: v.amount_paid ?? 0 }) },
+      { columns: 'candidate_id, vote_type, quantity', map: (v: any) => ({ candidate_id: v.candidate_id, vote_type: v.vote_type, quantity: v.quantity || 1, amount_paid: 0 }) },
+      { columns: 'candidate_id, vote_type', map: (v: any) => ({ candidate_id: v.candidate_id, vote_type: v.vote_type, quantity: 1, amount_paid: 0 }) },
+    ]
+
+    for (const query of voteQueries) {
+      try {
+        const rows = await fetchAllRows<any>((from, to) =>
+          supabase
+            .from('votes')
+            .select(query.columns)
+            .eq('event_id', eventId)
+            .range(from, to)
+        )
+        votes = rows.map(query.map)
+        break
+      } catch (err) {
+        console.error(`Votes fetch failed with columns: ${query.columns}`, err)
       }
     }
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { ensureEventOwnedByOrganizer, requireRole } from '@/lib/api-auth'
 import { getSupabaseAdminClient } from '@/lib/server-security'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 export async function GET(request: Request) {
   const sessionClient = await createClient()
@@ -49,19 +50,19 @@ export async function GET(request: Request) {
   }
 
   let votes: any[] | null = null
-  let votesError: any = null
 
-  const primaryQuery = await adminSupabase
-    .from('votes')
-    .select('*')
-    .eq('event_id', resolvedEventId)
-    .order('created_at', { ascending: false })
-
-  votes = primaryQuery.data
-  votesError = primaryQuery.error
-
-  if (votesError) {
-    return NextResponse.json({ error: votesError.message, eventId: resolvedEventId }, { status: 500 })
+  try {
+    // PostgREST caps responses at ~1000 rows; page through the full list.
+    votes = await fetchAllRows<any>((from, to) =>
+      adminSupabase
+        .from('votes')
+        .select('*')
+        .eq('event_id', resolvedEventId)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    )
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Failed to fetch votes', eventId: resolvedEventId }, { status: 500 })
   }
 
   if (!votes || votes.length === 0) {

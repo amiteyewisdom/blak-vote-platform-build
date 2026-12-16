@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/api-auth'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { getSupabaseAdminClient } from '@/lib/server-security'
 import { resolveOrganizerRefs } from '@/lib/organizer-wallet'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 
 type VoteRow = {
   event_id: string
@@ -51,30 +52,23 @@ export async function GET() {
       return NextResponse.json({ events: [] })
     }
 
-    const [{ data: nominationsData, error: nominationsError }, { data: votesData, error: votesError }] = await Promise.all([
-      supabase
-        .from('nominations')
-        .select('id, event_id, nominee_name, status')
-        .in('event_id', eventIds),
-      supabase
-        .from('votes')
-        .select('event_id, candidate_id, quantity')
-        .in('event_id', eventIds),
+    // PostgREST caps responses at ~1000 rows; page through so vote totals are complete.
+    const [nominationsData, votesData] = await Promise.all([
+      fetchAllRows<NominationRow>((from, to) =>
+        supabase
+          .from('nominations')
+          .select('id, event_id, nominee_name, status')
+          .in('event_id', eventIds)
+          .range(from, to)
+      ),
+      fetchAllRows<VoteRow>((from, to) =>
+        supabase
+          .from('votes')
+          .select('event_id, candidate_id, quantity')
+          .in('event_id', eventIds)
+          .range(from, to)
+      ),
     ])
-
-    if (nominationsError) {
-      return NextResponse.json(
-        { error: 'Failed to fetch nominations', details: nominationsError.message },
-        { status: 500 }
-      )
-    }
-
-    if (votesError) {
-      return NextResponse.json(
-        { error: 'Failed to fetch votes', details: votesError.message },
-        { status: 500 }
-      )
-    }
 
     const votesByCandidateId = new Map<string, number>()
 

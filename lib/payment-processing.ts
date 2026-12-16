@@ -4,6 +4,7 @@ import { resolveEventVotePrice } from '@/lib/event-pricing'
 import { isVotingOpenStatus } from '@/lib/event-status'
 import { getSupabaseAdminClient } from '@/lib/server-security'
 import { logPaymentVerificationFailure, logVoteCreationFailure } from '@/lib/audit-logging'
+import { fetchAllRows } from '@/lib/supabase/fetch-all'
 import { sendTicketConfirmationEmail, sendVoteConfirmationEmail } from '@/lib/email'
 
 const CANONICAL_PAID_PAYMENT_STATUS = 'completed'
@@ -678,10 +679,12 @@ async function createVoteFallback(params: {
       if (nom) {
         const nomId = String(nom.id)
         const nomUuidRef = nom.uuid_ref ? String(nom.uuid_ref) : null
-        const { data: votesByIdArr } = await supabase.from('votes').select('quantity').eq('candidate_id', nomId)
-        const { data: votesByRefArr } = nomUuidRef
-          ? await supabase.from('votes').select('quantity').eq('candidate_id', nomUuidRef)
-          : { data: [] }
+        const fetchCandidateVotes = (candidateKey: string) =>
+          fetchAllRows<{ quantity: number | null }>((from, to) =>
+            supabase.from('votes').select('quantity').eq('candidate_id', candidateKey).range(from, to)
+          )
+        const votesByIdArr = await fetchCandidateVotes(nomId)
+        const votesByRefArr = nomUuidRef ? await fetchCandidateVotes(nomUuidRef) : []
         const dbTotal = [...(votesByIdArr ?? []), ...(votesByRefArr ?? [])].reduce(
           (s: number, r: { quantity: number }) => s + Number(r.quantity || 1), 0
         )
