@@ -15,9 +15,9 @@ import {
   isValidPaystackSignature,
 } from '@/lib/server-security'
 
-const PAYMENT_INIT_IP_LIMIT = 20
+const PAYMENT_INIT_IP_LIMIT = 60
 const PAYMENT_INIT_IP_WINDOW_MS = 60 * 1000
-const PAYMENT_INIT_EMAIL_LIMIT = 5
+const PAYMENT_INIT_EMAIL_LIMIT = 30
 const PAYMENT_INIT_EMAIL_WINDOW_MS = 60 * 60 * 1000
 const PAYMENT_VERIFY_IP_LIMIT = 25
 const PAYMENT_VERIFY_IP_WINDOW_MS = 10 * 60 * 1000

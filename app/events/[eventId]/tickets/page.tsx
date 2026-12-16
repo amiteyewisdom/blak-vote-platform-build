@@ -56,7 +56,6 @@ export default function PublicEventTicketsPage() {
   const [buyerEmail, setBuyerEmail] = useState('')
   const [buyerPhone, setBuyerPhone] = useState('')
   const [ticketTypeFilter, setTicketTypeFilter] = useState('all')
-  const [dateFilter, setDateFilter] = useState('')
   const [quantities, setQuantities] = useState<Record<string, number>>({})
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null)
 
@@ -135,21 +134,9 @@ export default function PublicEventTicketsPage() {
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((ticket) => {
-      const matchesType = ticketTypeFilter === 'all' || ticket.id === ticketTypeFilter
-      if (!matchesType) return false
-
-      if (!dateFilter) return true
-      if (!ticket.created_at) return false
-
-      const createdDate = new Date(ticket.created_at)
-      const filterDate = new Date(dateFilter)
-      return (
-        createdDate.getFullYear() === filterDate.getFullYear() &&
-        createdDate.getMonth() === filterDate.getMonth() &&
-        createdDate.getDate() === filterDate.getDate()
-      )
+      return ticketTypeFilter === 'all' || ticket.id === ticketTypeFilter
     })
-  }, [tickets, ticketTypeFilter, dateFilter])
+  }, [tickets, ticketTypeFilter])
 
   const ticketTypeOptions = useMemo(
     () =>
@@ -398,26 +385,20 @@ export default function PublicEventTicketsPage() {
                 <CardDescription>Choose your ticket type and quantity before checkout.</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Filter by ticket type</label>
-                    <select
-                      className="h-11 w-full rounded-xl border border-input bg-card px-4 text-sm text-foreground"
-                      value={ticketTypeFilter}
-                      onChange={(e) => setTicketTypeFilter(e.target.value)}
-                    >
-                      <option value="all">All ticket types</option>
-                      {ticketTypeOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-muted-foreground">Filter by date</label>
-                    <Input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} />
-                  </div>
+                <div className="mb-4 space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground">Filter by ticket type</label>
+                  <select
+                    className="h-11 w-full rounded-xl border border-input bg-card px-4 text-sm text-foreground"
+                    value={ticketTypeFilter}
+                    onChange={(e) => setTicketTypeFilter(e.target.value)}
+                  >
+                    <option value="all">All ticket types</option>
+                    {ticketTypeOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 {loading ? (
