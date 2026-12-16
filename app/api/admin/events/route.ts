@@ -29,6 +29,7 @@ type EventEarningsRow = {
   provider_fee_deducted?: number | string | null
   withdrawn_vote_revenue?: number | string | null
   withdrawn_ticket_revenue?: number | string | null
+  updated_at?: string | null
 }
 
 function toNumber(value: unknown) {
@@ -90,12 +91,17 @@ export async function GET() {
   if (eventIds.length > 0) {
     const { data: earningsRows, error: earningsError } = await adminSupabase
       .from('organizer_event_earnings')
-      .select('event_id,total_revenue,net_earnings,platform_fee_deducted,provider_fee_deducted,withdrawn_vote_revenue,withdrawn_ticket_revenue')
+      .select('event_id,total_revenue,net_earnings,platform_fee_deducted,provider_fee_deducted,withdrawn_vote_revenue,withdrawn_ticket_revenue,updated_at')
       .in('event_id', eventIds)
 
     if (!earningsError) {
+      // Duplicate rows can exist per event_id; keep the most recently updated.
       for (const row of (earningsRows || []) as EventEarningsRow[]) {
-        eventEarningsByEventId.set(String(row.event_id), row)
+        const key = String(row.event_id)
+        const existing = eventEarningsByEventId.get(key)
+        if (!existing || String(row.updated_at || '') > String(existing.updated_at || '')) {
+          eventEarningsByEventId.set(key, row)
+        }
       }
     }
   }

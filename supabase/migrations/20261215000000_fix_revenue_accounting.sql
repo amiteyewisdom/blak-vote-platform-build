@@ -36,14 +36,17 @@ BEGIN
     WHERE e.status::TEXT NOT IN ('deleted', 'cancelled')
   ),
   vote_metrics AS (
+    -- Mirrors buildOrganizerEventMetrics() in lib/organizer-wallet.ts:
+    -- a vote counts as paid when vote_type = 'paid' OR (vote_type is not
+    -- 'manual' and amount_paid > 0). Legacy rows can have vote_type NULL.
     SELECT
       COALESCE(o.user_id, e.organizer_id) AS organizer_id,
       v.event_id::TEXT AS event_id,
       COALESCE(SUM(v.quantity), 0)::BIGINT AS total_votes,
-      COALESCE(SUM(CASE WHEN v.vote_type = 'paid' THEN v.quantity ELSE 0 END), 0)::BIGINT AS paid_votes,
-      COALESCE(SUM(CASE WHEN v.vote_type = 'free' THEN v.quantity ELSE 0 END), 0)::BIGINT AS free_votes,
+      COALESCE(SUM(CASE WHEN v.vote_type = 'paid' OR (COALESCE(v.vote_type, '') <> 'manual' AND v.amount_paid > 0) THEN v.quantity ELSE 0 END), 0)::BIGINT AS paid_votes,
+      COALESCE(SUM(CASE WHEN v.vote_type = 'free' AND NOT (COALESCE(v.vote_type, '') <> 'manual' AND v.amount_paid > 0) THEN v.quantity ELSE 0 END), 0)::BIGINT AS free_votes,
       COALESCE(SUM(CASE WHEN v.vote_type = 'manual' THEN v.quantity ELSE 0 END), 0)::BIGINT AS manual_votes,
-      COALESCE(SUM(CASE WHEN v.vote_type = 'paid' THEN v.amount_paid ELSE 0 END), 0) AS vote_revenue
+      COALESCE(SUM(CASE WHEN v.vote_type = 'paid' OR (COALESCE(v.vote_type, '') <> 'manual' AND v.amount_paid > 0) THEN v.amount_paid ELSE 0 END), 0) AS vote_revenue
     FROM votes v
     JOIN events e ON e.id::TEXT = v.event_id::TEXT
     LEFT JOIN organizers o ON o.id = e.organizer_id
