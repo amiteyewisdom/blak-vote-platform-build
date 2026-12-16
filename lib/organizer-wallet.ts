@@ -268,9 +268,8 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
       .in('event_id', eventIds),
     adminSupabase
       .from('payments')
-      .select('event_id,amount,quantity,created_at')
+      .select('event_id,amount,quantity,created_at,payment_context,ticket_id,metadata')
       .in('event_id', eventIds)
-      .eq('payment_context', 'ticket')
       .in('status', PAID_PAYMENT_STATUSES),
     adminSupabase
       .from('admin_revenue_transactions')
@@ -299,10 +298,15 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
     const amountPaid = toNumber(row.amount_paid)
     metric.total_votes += quantity
 
-    if (voteType === 'paid') {
+    // vote_type can be NULL on rows written before the votes_set_vote_type
+    // trigger existed; amount_paid > 0 is the reliable paid signal.
+    const isManual = voteType === 'manual'
+    const isPaid = voteType === 'paid' || (!isManual && amountPaid > 0)
+
+    if (isPaid) {
       metric.paid_votes += quantity
       metric.vote_revenue += amountPaid
-    } else if (voteType === 'manual') {
+    } else if (isManual) {
       metric.manual_votes += quantity
     } else {
       metric.free_votes += quantity
@@ -316,6 +320,17 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
     const eventId = String(row.event_id || '')
     const metric = metrics.get(eventId)
     if (!metric) continue
+
+    // payment_context is not always persisted on older payments; fall back to
+    // the issued ticket id and metadata flags so ticket revenue is not missed.
+    const paymentContext = String(row.payment_context || '').toLowerCase()
+    const metadata = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>
+    const isTicketPayment =
+      paymentContext === 'ticket' ||
+      Boolean(row.ticket_id) ||
+      String(metadata.paymentFor || '').toLowerCase() === 'ticket' ||
+      Boolean(metadata.ticketId)
+    if (!isTicketPayment) continue
 
     metric.paid_ticket_count += Math.max(toNumber(row.quantity), 1)
     metric.ticket_revenue += toNumber(row.amount)

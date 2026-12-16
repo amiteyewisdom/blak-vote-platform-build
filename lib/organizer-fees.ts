@@ -92,6 +92,27 @@ export async function getEffectiveTicketingFeePercent(
   return defaults.ticketingDefault
 }
 
+// events.organizer_id can reference either auth.users.id or organizers.id
+// depending on how the event was created. Wallets, event earnings and fee
+// overrides are all keyed by the user id, so normalize before writing.
+export async function resolveOrganizerUserId(
+  supabase: { from: (table: string) => any },
+  organizerRef: string | null | undefined
+) {
+  const ref = String(organizerRef || '').trim()
+  if (!ref) {
+    return null
+  }
+
+  const { data } = await supabase
+    .from('organizers')
+    .select('id,user_id')
+    .or(`id.eq.${ref},user_id.eq.${ref}`)
+    .maybeSingle()
+
+  return data?.user_id ? String(data.user_id) : ref
+}
+
 export async function getGlobalFeeDefaults() {
   const supabase = getSupabaseAdminClient()
   return fetchGlobalFeeDefaults(supabase)

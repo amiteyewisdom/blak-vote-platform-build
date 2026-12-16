@@ -4,7 +4,6 @@ type SupabaseLike = {
 }
 
 const PAID_PAYMENT_STATUSES = ['processed', 'success', 'paid', 'completed']
-const REVENUE_PAYMENT_CONTEXTS = ['vote', 'ticket']
 
 function toNumber(value: unknown) {
   const numericValue = Number(value)
@@ -54,21 +53,27 @@ async function resolveAdminRevenueFeePercent(
 export async function syncMissingAdminRevenueTransactions(adminSupabase: SupabaseLike) {
   const { data: paidPayments, error: paymentsError } = await adminSupabase
     .from('payments')
-    .select('id,reference,event_id,vote_id,ticket_id,payment_context,provider,amount,status,processed_at,verified_at,updated_at,created_at')
+    .select('id,reference,event_id,vote_id,ticket_id,payment_context,provider,amount,status,processed_at,verified_at,updated_at,created_at,metadata')
     .in('status', PAID_PAYMENT_STATUSES)
-    .in('payment_context', REVENUE_PAYMENT_CONTEXTS)
 
   if (paymentsError) {
     throw new Error(paymentsError.message)
   }
 
   const paymentRows = ((paidPayments || []) as Array<Record<string, unknown>>).filter((row) => {
-    const context = String(row.payment_context || 'vote').toLowerCase()
-    if (context === 'vote') {
-      return Boolean(row.vote_id)
+    const metadata = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>
+    const metaContext = String(metadata.paymentFor || '').toLowerCase()
+    const isTicket =
+      String(row.payment_context || '').toLowerCase() === 'ticket' ||
+      Boolean(row.ticket_id) ||
+      metaContext === 'ticket' ||
+      Boolean(metadata.ticketId)
+
+    if (isTicket) {
+      return Boolean(row.ticket_id) || Boolean(metadata.ticketId)
     }
 
-    return Boolean(row.ticket_id)
+    return Boolean(row.vote_id)
   })
 
   if (paymentRows.length === 0) {
@@ -114,6 +119,8 @@ export async function syncMissingAdminRevenueTransactions(adminSupabase: Supabas
     eventById.set(String(row.id || ''), row)
   }
 
+  const { resolveOrganizerUserId } = await import('@/lib/organizer-fees')
+  const organizerUserIdCache = new Map<string, string | null>()
   const feePercentCache = new Map<string, number>()
 
   const rowsToInsert: Array<Record<string, unknown>> = []
@@ -128,13 +135,27 @@ export async function syncMissingAdminRevenueTransactions(adminSupabase: Supabas
 
     const eventRow = eventById.get(eventId)
     const organizerRef = toStringOrNull(eventRow?.organizer_id)
-    const paymentContext = String(payment.payment_context || 'vote').toLowerCase() === 'ticket' ? 'ticket' : 'vote'
+    const paymentMetadata = (payment.metadata && typeof payment.metadata === 'object' ? payment.metadata : {}) as Record<string, unknown>
+    const paymentContext =
+      String(payment.payment_context || '').toLowerCase() === 'ticket' ||
+      Boolean(payment.ticket_id) ||
+      String(paymentMetadata.paymentFor || '').toLowerCase() === 'ticket' ||
+      Boolean(paymentMetadata.ticketId)
+        ? 'ticket'
+        : 'vote'
+
+    const cacheKey = organizerRef || '__none__'
+    let organizerUserId = organizerUserIdCache.get(cacheKey)
+    if (organizerUserId === undefined) {
+      organizerUserId = await resolveOrganizerUserId(adminSupabase, organizerRef)
+      organizerUserIdCache.set(cacheKey, organizerUserId)
+    }
 
     const paymentProvider = normalizeStoredPaymentProvider(payment.reference, payment.provider)
-    const feeCacheKey = `${paymentContext}:${organizerRef || '__default__'}`
+    const feeCacheKey = `${paymentContext}:${organizerUserId || '__default__'}`
     let feePercent = feePercentCache.get(feeCacheKey)
     if (feePercent == null) {
-      feePercent = await resolveAdminRevenueFeePercent(adminSupabase, paymentContext, organizerRef)
+      feePercent = await resolveAdminRevenueFeePercent(adminSupabase, paymentContext, organizerUserId)
       feePercentCache.set(feeCacheKey, feePercent)
     }
 
@@ -154,7 +175,7 @@ export async function syncMissingAdminRevenueTransactions(adminSupabase: Supabas
       payment_reference: toStringOrNull(payment.reference),
       event_id: eventId,
       event_title: toStringOrNull(eventRow?.title),
-      organizer_id: organizerRef,
+      organizer_id: organizerUserId,
       vote_id: paymentContext === 'vote' ? toStringOrNull(payment.vote_id) : null,
       vote_type: 'paid',
       payment_context: paymentContext,
@@ -183,6 +204,24 @@ export async function syncMissingAdminRevenueTransactions(adminSupabase: Supabas
 
   if (insertError) {
     throw new Error(insertError.message)
+  }
+
+  // The ledger rows above feed organizer_event_earnings / organizer_wallets,
+  // but those tables are only rebuilt by the reconciliation functions. Run them
+  // here so admin event cards and organizer balances reflect synced payments.
+  for (const fn of [
+    'recalculate_revenue_state',
+    'sync_organizer_wallet_from_ledger',
+    'sync_admin_platform_wallet_from_ledger',
+  ]) {
+    try {
+      const { error: rpcError } = await adminSupabase.rpc(fn)
+      if (rpcError) {
+        console.warn(`[ADMIN_REVENUE_SYNC] ${fn} failed:`, rpcError.message || rpcError)
+      }
+    } catch (reconcileError) {
+      console.warn(`[ADMIN_REVENUE_SYNC] ${fn} failed:`, reconcileError)
+    }
   }
 
   return { inserted: rowsToInsert.length }

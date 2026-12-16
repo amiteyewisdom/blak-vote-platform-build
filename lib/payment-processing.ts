@@ -776,6 +776,9 @@ async function ensureAdminRevenueCapturedForPayment(params: {
     .filter('id::text', 'eq', eventId)
     .maybeSingle()
 
+  const { getPaymentProviderFeePercent, resolveOrganizerUserId } = await import('@/lib/organizer-fees')
+  const canonicalOrganizerId = await resolveOrganizerUserId(supabase, eventRow?.organizer_id || null)
+
   const provider = payment.provider
     ? String(payment.provider).trim().toLowerCase()
     : normalizeStoredPaymentProvider(String(payment.reference || ''), payment.provider)
@@ -783,9 +786,8 @@ async function ensureAdminRevenueCapturedForPayment(params: {
   const feePercent = await resolveAdminRevenueFeePercent({
     supabase,
     paymentContext,
-    organizerId: eventRow?.organizer_id || null,
+    organizerId: canonicalOrganizerId,
   })
-  const { getPaymentProviderFeePercent } = await import('@/lib/organizer-fees')
   const providerFeePercent = await getPaymentProviderFeePercent(supabase, provider)
 
   const platformFeeAmount = Number(((amountPaid * feePercent) / 100).toFixed(2))
@@ -798,7 +800,7 @@ async function ensureAdminRevenueCapturedForPayment(params: {
       payment_reference: verificationReference,
       event_id: eventId,
       event_title: eventRow?.title || null,
-      organizer_id: eventRow?.organizer_id || null,
+      organizer_id: canonicalOrganizerId,
       vote_id: paymentContext === 'vote' ? voteId || null : null,
       vote_type: 'paid',
       payment_context: paymentContext,
@@ -815,7 +817,7 @@ async function ensureAdminRevenueCapturedForPayment(params: {
       payment_reference: verificationReference,
       event_id: eventId,
       event_title: eventRow?.title || null,
-      organizer_id: eventRow?.organizer_id || null,
+      organizer_id: canonicalOrganizerId,
       vote_id: paymentContext === 'vote' ? voteId || null : null,
       vote_type: 'paid',
       payment_context: paymentContext,
@@ -866,7 +868,9 @@ async function recordPaymentSplit(params: {
     .filter('id::text', 'eq', eventId)
     .maybeSingle()
 
-  const organizerId: string | null = eventRow?.organizer_id || null
+  const rawOrganizerId: string | null = eventRow?.organizer_id || null
+  const { getPaymentProviderFeePercent, resolveOrganizerUserId } = await import('@/lib/organizer-fees')
+  const organizerId: string | null = await resolveOrganizerUserId(supabase, rawOrganizerId)
 
   const provider = payment.provider
     ? String(payment.provider).trim().toLowerCase()
@@ -877,7 +881,6 @@ async function recordPaymentSplit(params: {
     paymentContext,
     organizerId,
   })
-  const { getPaymentProviderFeePercent } = await import('@/lib/organizer-fees')
   const providerFeePercent = await getPaymentProviderFeePercent(supabase, provider)
 
   // ── Primary path: atomic RPC (requires migration 20260526000000) ────────
