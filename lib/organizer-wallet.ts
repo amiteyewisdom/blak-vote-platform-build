@@ -84,6 +84,27 @@ type OrganizerWithdrawalRow = {
 
 const WITHDRAWAL_PENDING_STATUSES = ['pending', 'approved', 'pending_funds']
 const PAID_PAYMENT_STATUSES = ['processed', 'success', 'paid', 'completed']
+const POSTGREST_PAGE_SIZE = 1000
+
+// PostgREST silently caps responses at ~1000 rows. Organizers with high vote
+// volume would otherwise get truncated metrics, so page through everything.
+async function fetchAllRows<T = Record<string, unknown>>(
+  makeQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += POSTGREST_PAGE_SIZE) {
+    const { data, error } = await makeQuery(from, from + POSTGREST_PAGE_SIZE - 1)
+    if (error) {
+      throw new Error(error.message || 'Failed to fetch rows')
+    }
+    const batch = data || []
+    rows.push(...batch)
+    if (batch.length < POSTGREST_PAGE_SIZE) {
+      break
+    }
+  }
+  return rows
+}
 
 function toNumber(value: unknown) {
   const numericValue = Number(value)
@@ -261,32 +282,39 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
     return Array.from(metrics.values())
   }
 
-  const [{ data: voteRows, error: votesError }, { data: ticketPaymentRows, error: ticketError }, { data: feeRows, error: feeError }, { data: withdrawalRows, error: withdrawalError }] = await Promise.all([
-    adminSupabase
-      .from('votes')
-      .select('event_id,quantity,amount_paid,vote_type,created_at')
-      .in('event_id', eventIds),
-    adminSupabase
-      .from('payments')
-      .select('event_id,amount,quantity,created_at,payment_context,ticket_id,metadata')
-      .in('event_id', eventIds)
-      .in('status', PAID_PAYMENT_STATUSES),
-    adminSupabase
-      .from('admin_revenue_transactions')
-      .select('event_id,payment_context,platform_fee_amount,platform_fee_percent,gross_amount,processed_at')
-      .in('event_id', eventIds),
-    adminSupabase
-      .from('organizer_withdrawals')
-      .select('event_id,amount_requested,withdrawal_type')
-      .eq('organizer_id', userId)
-      .eq('status', 'processed')
-      .in('event_id', eventIds),
+  const [voteRows, ticketPaymentRows, feeRows, withdrawalRows] = await Promise.all([
+    fetchAllRows((from, to) =>
+      adminSupabase
+        .from('votes')
+        .select('event_id,quantity,amount_paid,vote_type,created_at')
+        .in('event_id', eventIds)
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      adminSupabase
+        .from('payments')
+        .select('event_id,amount,quantity,created_at,payment_context,ticket_id,metadata')
+        .in('event_id', eventIds)
+        .in('status', PAID_PAYMENT_STATUSES)
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      adminSupabase
+        .from('admin_revenue_transactions')
+        .select('event_id,payment_context,platform_fee_amount,platform_fee_percent,gross_amount,processed_at')
+        .in('event_id', eventIds)
+        .range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      adminSupabase
+        .from('organizer_withdrawals')
+        .select('event_id,amount_requested,withdrawal_type')
+        .eq('organizer_id', userId)
+        .eq('status', 'processed')
+        .in('event_id', eventIds)
+        .range(from, to)
+    ),
   ])
-
-  if (votesError) throw new Error(votesError.message)
-  if (ticketError) throw new Error(ticketError.message)
-  if (feeError) throw new Error(feeError.message)
-  if (withdrawalError) throw new Error(withdrawalError.message)
 
   for (const row of (voteRows || []) as Array<Record<string, unknown>>) {
     const eventId = String(row.event_id || '')
@@ -411,18 +439,17 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
 }
 
 async function getOrganizerProcessedWithdrawalTotal(adminSupabase: SupabaseLike, userId: string) {
-  const { data: processedRows, error } = await adminSupabase
-    .from('organizer_withdrawals')
-    .select('amount_requested')
-    .eq('organizer_id', userId)
-    .eq('status', 'processed')
+  const processedRows = await fetchAllRows((from, to) =>
+    adminSupabase
+      .from('organizer_withdrawals')
+      .select('amount_requested')
+      .eq('organizer_id', userId)
+      .eq('status', 'processed')
+      .range(from, to)
+  )
 
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  return (processedRows || []).reduce(
-    (sum: number, row: { amount_requested?: number | null }) => sum + toNumber(row.amount_requested),
+  return processedRows.reduce(
+    (sum: number, row) => sum + toNumber((row as { amount_requested?: number | null }).amount_requested),
     0,
   )
 }

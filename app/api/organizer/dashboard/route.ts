@@ -28,22 +28,35 @@ export async function GET() {
     const { data: eventRows, error } = eventRowsResult
     const eventIds = (eventRows || []).map((e: Record<string, unknown>) => String(e.id || ''))
 
+    // PostgREST caps responses at ~1000 rows; page through so high-volume
+    // organizers get complete counts.
+    const fetchAllPages = async (table: string, columns: string, extra?: (q: any) => any) => {
+      const rows: any[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        let q = adminSupabase.from(table).select(columns).in('event_id', eventIds).range(from, from + pageSize - 1)
+        if (extra) q = extra(q)
+        const { data, error: pageError } = await q
+        if (pageError) throw new Error(pageError.message)
+        const batch = data || []
+        rows.push(...batch)
+        if (batch.length < pageSize) break
+      }
+      return rows
+    }
+
     const [nomineeCountRows, voteCountRows] = await Promise.all([
-      eventIds.length > 0
-        ? adminSupabase.from('nominations').select('event_id').in('event_id', eventIds)
-        : Promise.resolve({ data: [] }),
-      eventIds.length > 0
-        ? adminSupabase.from('votes').select('event_id, quantity').in('event_id', eventIds)
-        : Promise.resolve({ data: [] }),
+      eventIds.length > 0 ? fetchAllPages('nominations', 'event_id') : Promise.resolve([]),
+      eventIds.length > 0 ? fetchAllPages('votes', 'event_id, quantity') : Promise.resolve([]),
     ])
 
     const nomineeCountMap = new Map<string, number>()
-    for (const row of nomineeCountRows.data || []) {
+    for (const row of nomineeCountRows) {
       const key = String((row as any).event_id)
       nomineeCountMap.set(key, (nomineeCountMap.get(key) || 0) + 1)
     }
     const voteCountMap = new Map<string, number>()
-    for (const row of voteCountRows.data || []) {
+    for (const row of voteCountRows) {
       const key = String((row as any).event_id)
       voteCountMap.set(key, (voteCountMap.get(key) || 0) + Number((row as any).quantity || 1))
     }

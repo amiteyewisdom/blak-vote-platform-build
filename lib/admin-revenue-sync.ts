@@ -51,16 +51,28 @@ async function resolveAdminRevenueFeePercent(
 }
 
 export async function syncMissingAdminRevenueTransactions(adminSupabase: SupabaseLike) {
-  const { data: paidPayments, error: paymentsError } = await adminSupabase
-    .from('payments')
-    .select('id,reference,event_id,vote_id,ticket_id,payment_context,provider,amount,status,processed_at,verified_at,updated_at,created_at,metadata')
-    .in('status', PAID_PAYMENT_STATUSES)
+  // PostgREST caps responses at ~1000 rows; page through all paid payments.
+  const paidPayments: Array<Record<string, unknown>> = []
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    const { data: page, error: paymentsError } = await adminSupabase
+      .from('payments')
+      .select('id,reference,event_id,vote_id,ticket_id,payment_context,provider,amount,status,processed_at,verified_at,updated_at,created_at,metadata')
+      .in('status', PAID_PAYMENT_STATUSES)
+      .range(from, from + pageSize - 1)
 
-  if (paymentsError) {
-    throw new Error(paymentsError.message)
+    if (paymentsError) {
+      throw new Error(paymentsError.message)
+    }
+
+    const batch = (page || []) as Array<Record<string, unknown>>
+    paidPayments.push(...batch)
+    if (batch.length < pageSize) {
+      break
+    }
   }
 
-  const paymentRows = ((paidPayments || []) as Array<Record<string, unknown>>).filter((row) => {
+  const paymentRows = paidPayments.filter((row) => {
     const metadata = (row.metadata && typeof row.metadata === 'object' ? row.metadata : {}) as Record<string, unknown>
     const metaContext = String(metadata.paymentFor || '').toLowerCase()
     const isTicket =
