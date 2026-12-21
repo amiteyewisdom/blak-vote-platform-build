@@ -3,20 +3,11 @@ import { NextResponse } from 'next/server'
 import { paymentService } from '@/lib/payment-service'
 import { extractClientIp, getAllowedIps, isRequestFromAllowedIps } from '@/lib/server-security'
 import { getSupabaseAdminClient } from '@/lib/server-security'
-import { notifyUssdPaymentSms, sendNaloSms } from '@/lib/ussd-sms'
+import { sendNaloSms } from '@/lib/ussd-sms'
 
 export { sendNaloSms }
 
 type UssdTransactionStatus = 'pending' | 'paid' | 'failed'
-
-type ProcessSuccessResultBody = {
-  resource?: 'vote' | 'ticket'
-  eventId?: string
-  paymentId?: string
-  ticketCode?: string | null
-  ticketCodes?: string[]
-  [key: string]: unknown
-}
 
 type UssdTicketPlan = {
   id: string
@@ -843,22 +834,9 @@ export async function handleNaloWebhookRequest(request: Request) {
     })
 
     if (NALO_CONFIRMED_STATUSES.includes(normalizedStatus)) {
+      // USSD SMS receipts are sent inside paymentService.handleSuccess so they
+      // fire regardless of which path confirms the payment.
       const result = await paymentService.handleSuccess(verification)
-
-      if (result.ok && verification.reference.toUpperCase().startsWith('USSD-')) {
-        try {
-          await notifyUssdPaymentSms({
-            reference: verification.reference,
-            amountPaid: verification.amount,
-            resultBody: (result.body || {}) as ProcessSuccessResultBody,
-          })
-        } catch (notifyError: any) {
-          console.warn('[NALO_WEBHOOK_SMS_FAIL]', {
-            reference: verification.reference,
-            error: notifyError?.message || String(notifyError),
-          })
-        }
-      }
 
       console.info('[NALO_WEBHOOK_CONFIRMED_RESULT]', {
         reference: verification.reference,

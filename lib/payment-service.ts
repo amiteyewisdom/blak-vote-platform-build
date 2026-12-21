@@ -146,7 +146,35 @@ export class PaymentService {
   }
 
   async handleSuccess(payment: PaymentVerificationPayload) {
-    return processConfirmedPayment(payment)
+    const result = await processConfirmedPayment(payment)
+
+    // USSD (Nalo MoMo) buyers get an SMS receipt with their ticket codes /
+    // vote confirmation. This lives here — not in the webhook — so the SMS
+    // fires no matter which path confirms the payment (webhook, verify
+    // polling, admin reprocess). alreadyProcessed guards against duplicates.
+    const reference = String(payment.reference || '')
+    const alreadyProcessed =
+      result.body && typeof result.body === 'object' && 'alreadyProcessed' in result.body
+        ? Boolean((result.body as Record<string, unknown>).alreadyProcessed)
+        : false
+
+    if (result.ok && reference.toUpperCase().startsWith('USSD-') && !alreadyProcessed) {
+      try {
+        const { notifyUssdPaymentSms } = await import('@/lib/ussd-sms')
+        await notifyUssdPaymentSms({
+          reference,
+          amountPaid: Number(payment.amount || 0),
+          resultBody: (result.body || {}) as Parameters<typeof notifyUssdPaymentSms>[0]['resultBody'],
+        })
+      } catch (notifyError: any) {
+        console.warn('[USSD_PAYMENT_SMS_FAIL]', {
+          reference,
+          error: notifyError?.message || String(notifyError),
+        })
+      }
+    }
+
+    return result
   }
 
   normalizeNaloCallback(payload: Record<string, unknown>) {
