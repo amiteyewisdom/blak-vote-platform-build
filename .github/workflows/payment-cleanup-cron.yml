@@ -1,0 +1,18 @@
+name: Payment cleanup cron
+
+on:
+  schedule:
+    # Every 15 minutes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger payment cleanup
+        run: |
+          curl -sf -X POST "${{ secrets.APP_URL }}/api/cron/payments/cleanup" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            -d '{"action":"full"}'
