@@ -2446,7 +2446,7 @@ export async function releaseStaleTicketReservations(ageMinutes: number = 30) {
       .from('payments')
       .select('reference')
       .gt('reserved_ticket_quantity', 0)
-      .eq('status', 'pending')
+      .in('status', ['pending', 'failed'])
       .lt('created_at', thresholdIso)
       .limit(500)
 

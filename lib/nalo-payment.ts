@@ -344,6 +344,21 @@ export async function updateUssdPendingTransaction(reference: string, updates: {
   if (error) {
     throw new Error(error.message)
   }
+
+  // A failed/cancelled payment is terminal — release any ticket seats it was
+  // holding so they don't leak into reserved_count forever.
+  if (updates.status === 'failed') {
+    try {
+      await supabase.rpc('release_ticket_reservation', {
+        p_payment_reference: reference,
+      })
+    } catch (releaseError: any) {
+      console.warn('[USSD_RELEASE_RESERVATION_FAIL]', {
+        reference,
+        error: releaseError?.message || String(releaseError),
+      })
+    }
+  }
 }
 
 // SMS notifications are handled in lib/ussd-sms.ts
