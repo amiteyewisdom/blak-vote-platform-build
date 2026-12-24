@@ -2,7 +2,6 @@ import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { requireRole } from "@/lib/api-auth"
 import { getSupabaseAdminClient } from "@/lib/server-security"
-import { attemptPaystackOrganizerWithdrawalPayout } from '@/lib/paystack-payouts'
 import { sendWithdrawalApprovalEmail } from '@/lib/organizer-wallet'
 
 export async function POST(req: Request) {
@@ -48,19 +47,38 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: updateError.message }, { status: 400 })
   }
 
-  try {
-    const payout = await attemptPaystackOrganizerWithdrawalPayout({
-      supabase,
-      withdrawal: {
-        ...withdrawal,
-        status: 'approved',
-        admin_note: adminNote || withdrawal.admin_note || null,
-      },
-      trigger: 'approval',
-    })
+  // Payouts are settled manually by the admin — approving marks the withdrawal
+  // processed immediately (releases pending_balance) with no Paystack transfer.
+  const adminSupabase = getSupabaseAdminClient()
+  const { error: rpcError } = await adminSupabase.rpc('mark_organizer_withdrawal_processed', {
+    p_withdrawal_id: Number(withdrawalId),
+    p_payout_ref:    null,
+  })
 
-    // Send approval email to organizer
-    const adminSupabase = getSupabaseAdminClient()
+  if (rpcError) {
+    const msg = String(rpcError.message || '').toLowerCase()
+    const isMissing = msg.includes('function') || msg.includes('does not exist')
+
+    if (!isMissing) {
+      return NextResponse.json({ error: rpcError.message }, { status: 400 })
+    }
+
+    // Migration not deployed — fall back to direct update.
+    const { error: fallbackError } = await supabase
+      .from("organizer_withdrawals")
+      .update({
+        status: "processed",
+        processed_at: new Date().toISOString(),
+      })
+      .eq("id", withdrawalId)
+
+    if (fallbackError) {
+      return NextResponse.json({ error: fallbackError.message }, { status: 400 })
+    }
+  }
+
+  // Send approval email to organizer
+  try {
     const { data: user } = await adminSupabase
       .from('users')
       .select('email, first_name, last_name')
@@ -78,14 +96,9 @@ export async function POST(req: Request) {
         account_details: withdrawal.account_details,
       })
     }
-
-    return NextResponse.json({ success: true, payoutStatus: payout.status, message: payout.message })
-  } catch (error) {
-    console.error('Organizer payout attempt failed after approval:', error)
-    return NextResponse.json({
-      success: true,
-      payoutStatus: 'approved',
-      message: 'Withdrawal approved, but the Paystack payout attempt failed. Cron retry or manual review is still available.',
-    })
+  } catch (emailError) {
+    console.error('Failed to send withdrawal approval email:', emailError)
   }
+
+  return NextResponse.json({ success: true, payoutStatus: 'processed', message: 'Withdrawal approved and marked as processed.' })
 }
