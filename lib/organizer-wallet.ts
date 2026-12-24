@@ -84,6 +84,9 @@ type OrganizerWithdrawalRow = {
 }
 
 const WITHDRAWAL_PENDING_STATUSES = ['pending', 'approved', 'pending_funds']
+// Statuses where funds are committed or paid out — mirrors the withdrawn-bucket
+// logic in recalculate_revenue_state() so per-event cards match the admin card.
+const WITHDRAWAL_COMMITTED_STATUSES = ['pending', 'approved', 'pending_funds', 'processed']
 const PAID_PAYMENT_STATUSES = ['processed', 'success', 'paid', 'completed']
 
 function toNumber(value: unknown) {
@@ -290,7 +293,7 @@ async function buildOrganizerEventMetrics(adminSupabase: SupabaseLike, userId: s
         .from('organizer_withdrawals')
         .select('event_id,amount_requested,withdrawal_type')
         .eq('organizer_id', userId)
-        .eq('status', 'processed')
+        .in('status', WITHDRAWAL_COMMITTED_STATUSES)
         .in('event_id', eventIds)
         .range(from, to)
     ),
