@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
 
     const { data: payment } = await adminSupabase
       .from('payments')
-      .select('id, reference, amount, voter_email, voter_name, event_id, metadata, status')
+      .select('id, reference, amount, voter_email, event_id, metadata, status')
       .eq('reference', reference.trim())
       .maybeSingle()
 
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
     await sendTicketConfirmationEmail({
       to: toEmail,
-      buyerName: String(payment.voter_name || meta.buyerName || 'Valued Customer'),
+      buyerName: String(meta.buyerName || 'Valued Customer'),
       eventTitle: String(eventRow?.title || meta.eventTitle || 'Event'),
       ticketName: meta.ticketName || null,
       ticketCodes,
