@@ -2151,6 +2151,22 @@ export async function processConfirmedPayment(verification: PaymentVerificationP
       }).catch((e) => console.error('[email] ticket confirmation failed:', e))
     }
 
+    // SMS fallback so buyers who miss the success page or email still get codes.
+    try {
+      const { notifyUssdPaymentSms } = await import('@/lib/ussd-sms')
+      await notifyUssdPaymentSms({
+        reference: verification.reference,
+        amountPaid: ticketAmountPaid,
+        resultBody: {
+          resource: 'ticket',
+          eventId: effectiveEventId,
+          ticketCodes: issuedTicketCodes,
+        },
+      })
+    } catch (smsError) {
+      console.error('[ticket-sms] notification failed:', smsError)
+    }
+
     return {
       ok: true as const,
       status: 200,
