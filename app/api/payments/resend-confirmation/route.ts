@@ -34,7 +34,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No email address on file for this payment' }, { status: 400 })
     }
 
-    const ticketCodes: string[] = Array.isArray(meta.ticketCodes) ? meta.ticketCodes : meta.ticketCode ? [meta.ticketCode] : []
+    // Ticket codes live on the issued ticket rows; fall back to payment
+    // metadata for older payments that stored them there.
+    let ticketCodes: string[] = Array.isArray(meta.ticketCodes) ? meta.ticketCodes : meta.ticketCode ? [meta.ticketCode] : []
+    if (ticketCodes.length === 0) {
+      const { data: issuedRows } = await adminSupabase
+        .from('tickets')
+        .select('ticket_code')
+        .eq('payment_reference', payment.reference)
+        .eq('ticket_kind', 'issued')
+      ticketCodes = (issuedRows || [])
+        .map((row: { ticket_code?: string | null }) => row.ticket_code)
+        .filter((code): code is string => Boolean(code))
+    }
     if (ticketCodes.length === 0) {
       return NextResponse.json({ error: 'No ticket codes found for this payment' }, { status: 400 })
     }
