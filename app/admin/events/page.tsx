@@ -10,6 +10,21 @@ type OrganizerProfile = {
   email?: string | null
 }
 
+type CompTicketPlan = {
+  id: string
+  name: string
+  remainingQuantity?: number
+}
+
+type CompTicket = {
+  id: string
+  ticket_code: string
+  name?: string | null
+  buyer_name?: string | null
+  usage_status?: string | null
+  created_at?: string | null
+}
+
 type AdminEvent = {
   id: string
   title?: string | null
@@ -34,6 +49,17 @@ export default function AdminEventsPage() {
   const [organizerFilter, setOrganizerFilter] = useState('')
   const [createdFrom, setCreatedFrom] = useState('')
   const [createdTo, setCreatedTo] = useState('')
+  const [compEventId, setCompEventId] = useState<string | null>(null)
+  const [compPlans, setCompPlans] = useState<CompTicketPlan[]>([])
+  const [compPlanId, setCompPlanId] = useState('')
+  const [compQuantity, setCompQuantity] = useState('10')
+  const [compRecipientName, setCompRecipientName] = useState('')
+  const [compRecipientPhone, setCompRecipientPhone] = useState('')
+  const [compBusy, setCompBusy] = useState(false)
+  const [compMessage, setCompMessage] = useState<string | null>(null)
+  const [compError, setCompError] = useState<string | null>(null)
+  const [generatedCodes, setGeneratedCodes] = useState<string[]>([])
+  const [compTickets, setCompTickets] = useState<CompTicket[]>([])
 
   useEffect(() => {
     fetchEvents()
@@ -93,6 +119,71 @@ export default function AdminEventsPage() {
 
     await fetchEvents()
     setProcessingId(null)
+  }
+
+  const loadCompPanel = async (eventId: string) => {
+    setCompEventId(eventId)
+    setCompError(null)
+    setCompMessage(null)
+    setGeneratedCodes([])
+    setCompPlanId('')
+
+    const [plansRes, ticketsRes] = await Promise.all([
+      fetch(`/api/tickets/create?eventId=${eventId}`, { cache: 'no-store' }),
+      fetch(`/api/organizer/event/${eventId}/comp-tickets`, { cache: 'no-store' }),
+    ])
+
+    const plansPayload = await plansRes.json().catch(() => ({}))
+    if (plansRes.ok) {
+      setCompPlans(Array.isArray(plansPayload?.ticketPlans) ? plansPayload.ticketPlans : [])
+    } else {
+      setCompError(plansPayload?.error || 'Unable to load ticket plans')
+    }
+
+    const ticketsPayload = await ticketsRes.json().catch(() => ({}))
+    if (ticketsRes.ok) {
+      setCompTickets(Array.isArray(ticketsPayload?.compTickets) ? ticketsPayload.compTickets : [])
+    }
+  }
+
+  const generateCompTickets = async (eventId: string) => {
+    if (!compPlanId) {
+      setCompError('Select a ticket plan first')
+      return
+    }
+    setCompBusy(true)
+    setCompError(null)
+    setCompMessage(null)
+    setGeneratedCodes([])
+
+    const res = await fetch(`/api/organizer/event/${eventId}/comp-tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planId: compPlanId,
+        quantity: Number(compQuantity),
+        recipientName: compRecipientName || undefined,
+        recipientPhone: compRecipientPhone || undefined,
+      }),
+    })
+    const payload = await res.json().catch(() => ({}))
+    setCompBusy(false)
+
+    if (!res.ok) {
+      setCompError(payload?.error || 'Unable to generate comp tickets')
+      return
+    }
+
+    const codes = (payload.tickets || []).map((t: { ticket_code: string }) => t.ticket_code)
+    setGeneratedCodes(codes)
+    setCompMessage(`Generated ${payload.issuedCount ?? codes.length} comp ticket(s)`)
+    setCompRecipientName('')
+    setCompRecipientPhone('')
+    const ticketsRes = await fetch(`/api/organizer/event/${eventId}/comp-tickets`, { cache: 'no-store' })
+    const ticketsPayload = await ticketsRes.json().catch(() => ({}))
+    if (ticketsRes.ok) {
+      setCompTickets(Array.isArray(ticketsPayload?.compTickets) ? ticketsPayload.compTickets : [])
+    }
   }
 
   const organizerName = (event: AdminEvent) => {
@@ -227,7 +318,107 @@ export default function AdminEventsPage() {
                 >
                   {processingId === event.id ? "Processing..." : "Delete"}
                 </button>
+
+                <button
+                  onClick={() => (compEventId === event.id ? setCompEventId(null) : void loadCompPanel(event.id))}
+                  className="min-h-10 px-3 py-2 text-sm rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 hover:bg-purple-500/30"
+                >
+                  {compEventId === event.id ? "Close Comp" : "Comp Tickets"}
+                </button>
               </div>
+
+              {compEventId === event.id && (
+                <div className="mt-4 rounded-xl border border-border bg-background/60 p-4 space-y-3">
+                  <p className="text-sm font-semibold">Generate comp (guest list) tickets</p>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select
+                      value={compPlanId}
+                      onChange={(e) => setCompPlanId(e.target.value)}
+                      className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">Select plan...</option>
+                      {compPlans.map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name}{typeof plan.remainingQuantity === 'number' ? ` (${plan.remainingQuantity} left)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      value={compQuantity}
+                      onChange={(e) => setCompQuantity(e.target.value)}
+                      placeholder="Quantity"
+                      className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+                    />
+                    <input
+                      value={compRecipientName}
+                      onChange={(e) => setCompRecipientName(e.target.value)}
+                      placeholder="Recipient name (optional)"
+                      className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+                    />
+                    <input
+                      value={compRecipientPhone}
+                      onChange={(e) => setCompRecipientPhone(e.target.value)}
+                      placeholder="Recipient phone (optional)"
+                      className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+                    />
+                  </div>
+
+                  {(compError || compMessage) && (
+                    <p className={`text-sm ${compError ? 'text-red-400' : 'text-emerald-400'}`}>
+                      {compError || compMessage}
+                    </p>
+                  )}
+
+                  <button
+                    onClick={() => generateCompTickets(event.id)}
+                    disabled={compBusy || !compPlanId}
+                    className="min-h-10 px-4 py-2 text-sm rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
+                  >
+                    {compBusy ? 'Generating...' : 'Generate Comp Codes'}
+                  </button>
+
+                  {generatedCodes.length > 0 && (
+                    <div className="rounded-lg border border-border bg-surface p-3">
+                      <p className="text-xs font-semibold mb-1">New codes:</p>
+                      <p className="font-mono text-xs break-all">{generatedCodes.join(', ')}</p>
+                      <button
+                        onClick={() => navigator.clipboard?.writeText(generatedCodes.join(', '))}
+                        className="mt-2 text-xs text-blue-400 hover:underline"
+                      >
+                        Copy codes
+                      </button>
+                    </div>
+                  )}
+
+                  {compTickets.length > 0 && (
+                    <div className="max-h-48 overflow-y-auto rounded-lg border border-border">
+                      <table className="w-full text-xs">
+                        <thead className="bg-background text-left text-muted-foreground">
+                          <tr>
+                            <th className="px-2 py-1.5">Code</th>
+                            <th className="px-2 py-1.5">Plan</th>
+                            <th className="px-2 py-1.5">Recipient</th>
+                            <th className="px-2 py-1.5">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {compTickets.map((ticket) => (
+                            <tr key={ticket.id} className="border-t border-border">
+                              <td className="px-2 py-1.5 font-mono font-semibold">{ticket.ticket_code}</td>
+                              <td className="px-2 py-1.5">{ticket.name || '—'}</td>
+                              <td className="px-2 py-1.5">{ticket.buyer_name || '—'}</td>
+                              <td className="px-2 py-1.5">{ticket.usage_status === 'used' ? 'Used' : 'Unused'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         ))}
