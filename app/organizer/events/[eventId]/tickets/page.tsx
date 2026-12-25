@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { ArrowLeft, CheckCircle2, ScanLine, ScanQrCode, Trash2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Copy, Gift, ScanLine, ScanQrCode, Trash2 } from 'lucide-react'
 import { DSCard, DSInput, DSPrimaryButton, DSSecondaryButton } from '@/components/ui/design-system'
 import { supabase } from '@/lib/supabaseClient'
 
@@ -19,6 +19,17 @@ type TicketPlan = {
   grossRevenue: number
   netRevenue: number
   isSoldOut: boolean
+}
+
+type CompTicket = {
+  id: string
+  ticket_code: string
+  name?: string | null
+  buyer_name?: string | null
+  buyer_phone?: string | null
+  status?: string | null
+  usage_status?: string | null
+  created_at?: string | null
 }
 
 type VerificationResult = {
@@ -61,6 +72,16 @@ export default function EventTicketsPage() {
   const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null)
   const [verificationError, setVerificationError] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(false)
+
+  const [compPlanId, setCompPlanId] = useState('')
+  const [compQuantity, setCompQuantity] = useState('10')
+  const [compRecipientName, setCompRecipientName] = useState('')
+  const [compRecipientPhone, setCompRecipientPhone] = useState('')
+  const [compBusy, setCompBusy] = useState(false)
+  const [compFeedback, setCompFeedback] = useState<string | null>(null)
+  const [compError, setCompError] = useState<string | null>(null)
+  const [generatedCodes, setGeneratedCodes] = useState<string[]>([])
+  const [compTickets, setCompTickets] = useState<CompTicket[]>([])
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -276,6 +297,66 @@ export default function EventTicketsPage() {
     await fetchTicketPlans()
   }
 
+  const fetchCompTickets = async () => {
+    if (!eventId) return
+    const res = await fetchWithAuth(`/api/organizer/event/${eventId}/comp-tickets`)
+    const payload = await res.json().catch(() => ({}))
+    if (res.ok) {
+      setCompTickets(payload.compTickets || [])
+    }
+  }
+
+  useEffect(() => {
+    void fetchCompTickets()
+  }, [eventId])
+
+  const generateCompTickets = async () => {
+    if (!compPlanId) {
+      setCompError('Select a ticket plan first')
+      return
+    }
+
+    setCompBusy(true)
+    setCompError(null)
+    setCompFeedback(null)
+    setGeneratedCodes([])
+
+    const res = await fetchWithAuth(`/api/organizer/event/${eventId}/comp-tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planId: compPlanId,
+        quantity: Number(compQuantity),
+        recipientName: compRecipientName || undefined,
+        recipientPhone: compRecipientPhone || undefined,
+      }),
+    })
+
+    const payload = await res.json().catch(() => ({}))
+    setCompBusy(false)
+
+    if (!res.ok) {
+      setCompError(composeApiError(payload, 'Unable to generate comp tickets'))
+      return
+    }
+
+    const codes = (payload.tickets || []).map((t: { ticket_code: string }) => t.ticket_code)
+    setGeneratedCodes(codes)
+    setCompFeedback(`Generated ${payload.issuedCount ?? codes.length} comp ticket(s)`)
+    setCompRecipientName('')
+    setCompRecipientPhone('')
+    await Promise.all([fetchTicketPlans(), fetchCompTickets()])
+  }
+
+  const copyCodes = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedCodes.join(', '))
+      setCompFeedback('Codes copied to clipboard')
+    } catch {
+      setCompFeedback('Could not copy — select and copy manually')
+    }
+  }
+
   const verifyTicket = async (markAsUsed: boolean) => {
     if (!verificationCode.trim()) {
       return
@@ -436,6 +517,88 @@ export default function EventTicketsPage() {
           )}
         </DSCard>
       </div>
+
+      <DSCard className="p-4 md:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Gift size={18} />
+          <h2 className="text-lg font-semibold">Comp Tickets</h2>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Generate free guest-list codes against a plan's remaining inventory. Comp tickets scan at the gate like paid tickets but never count as revenue.
+        </p>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <select
+            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+            value={compPlanId}
+            onChange={(e) => setCompPlanId(e.target.value)}
+          >
+            <option value="">Select plan...</option>
+            {ticketPlans.map((plan) => (
+              <option key={plan.id} value={plan.id}>
+                {plan.name} ({plan.remainingQuantity} left)
+              </option>
+            ))}
+          </select>
+          <DSInput className="bg-surface" value={compQuantity} onChange={(e) => setCompQuantity(e.target.value)} placeholder="Quantity" type="number" min="1" />
+          <DSInput className="bg-surface" value={compRecipientName} onChange={(e) => setCompRecipientName(e.target.value)} placeholder="Recipient name (optional)" />
+          <DSInput className="bg-surface" value={compRecipientPhone} onChange={(e) => setCompRecipientPhone(e.target.value)} placeholder="Recipient phone (optional)" />
+        </div>
+
+        {(compFeedback || compError) && (
+          <div className={`rounded-xl border px-4 py-3 text-sm ${compError ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>
+            {compError || compFeedback}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-3">
+          <DSPrimaryButton onClick={generateCompTickets} disabled={compBusy || !compPlanId} className="px-5 py-3">
+            {compBusy ? 'Generating...' : 'Generate Comp Codes'}
+          </DSPrimaryButton>
+          {generatedCodes.length > 0 && (
+            <DSSecondaryButton onClick={copyCodes} className="px-4 py-3 inline-flex items-center gap-2">
+              <Copy size={14} /> Copy {generatedCodes.length} code(s)
+            </DSSecondaryButton>
+          )}
+        </div>
+
+        {generatedCodes.length > 0 && (
+          <div className="rounded-xl border border-border bg-surface p-4">
+            <p className="text-sm font-semibold mb-2">New codes — share these with your guests:</p>
+            <p className="font-mono text-sm break-all">{generatedCodes.join(', ')}</p>
+          </div>
+        )}
+
+        {compTickets.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Previously generated comp codes</p>
+            <div className="max-h-64 overflow-y-auto rounded-xl border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-surface text-left text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">Code</th>
+                    <th className="px-3 py-2">Plan</th>
+                    <th className="px-3 py-2">Recipient</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compTickets.map((ticket) => (
+                    <tr key={ticket.id} className="border-t border-border">
+                      <td className="px-3 py-2 font-mono font-semibold">{ticket.ticket_code}</td>
+                      <td className="px-3 py-2">{ticket.name || '—'}</td>
+                      <td className="px-3 py-2">{ticket.buyer_name || '—'}</td>
+                      <td className="px-3 py-2">{ticket.usage_status === 'used' ? 'Used' : 'Unused'}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{ticket.created_at ? new Date(ticket.created_at).toLocaleDateString() : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </DSCard>
 
       <DSCard className="p-4 md:p-6">
         <div className="flex items-center justify-between gap-3 mb-4">
