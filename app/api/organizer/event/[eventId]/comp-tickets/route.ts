@@ -107,46 +107,12 @@ export async function POST(
     return NextResponse.json({ error: 'Only ticket plans can issue comp tickets' }, { status: 400 })
   }
 
+  // Comp tickets are standalone guest-list passes: they do not consume plan
+  // inventory, bump sold_count, or affect sellable capacity in any way.
   const batchReference = `${COMP_REFERENCE_PREFIX}${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
   const nowIso = new Date().toISOString()
 
-  // Reserve inventory with an optimistic sold_count bump, retrying on
-  // concurrent modifications — same pattern as paid issuance.
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { data: freshPlan } = await adminSupabase
-      .from('tickets')
-      .select('quantity, sold_count, reserved_count')
-      .eq('id', plan.id)
-      .maybeSingle()
-
-    if (!freshPlan) {
-      return NextResponse.json({ error: 'Ticket plan not found' }, { status: 404 })
-    }
-
-    const totalQuantity = Math.max(1, Number(freshPlan.quantity || 1))
-    const soldCount = Math.max(0, Number(freshPlan.sold_count || 0))
-    const reservedCount = Math.max(0, Number(freshPlan.reserved_count || 0))
-    const available = Math.max(totalQuantity - soldCount - reservedCount, 0)
-
-    if (available < quantity) {
-      return NextResponse.json(
-        { error: `Only ${available} ticket${available === 1 ? '' : 's'} remaining on this plan` },
-        { status: 400 }
-      )
-    }
-
-    const { data: updatedPlan, error: updateError } = await adminSupabase
-      .from('tickets')
-      .update({ sold_count: soldCount + quantity, updated_at: nowIso })
-      .eq('id', plan.id)
-      .eq('sold_count', soldCount)
-      .select('id')
-      .maybeSingle()
-
-    if (updateError || !updatedPlan) {
-      continue
-    }
-
     const issuedRows = Array.from({ length: quantity }, () => ({
       event_id: plan.event_id,
       parent_ticket_id: plan.id,
@@ -173,29 +139,22 @@ export async function POST(
       .insert(issuedRows)
       .select('id, ticket_code')
 
-    if (issuedError || !issuedTickets || issuedTickets.length !== quantity) {
-      // Roll back the inventory bump so sold_count isn't inflated.
-      await adminSupabase
-        .from('tickets')
-        .update({ sold_count: soldCount, updated_at: nowIso })
-        .eq('id', plan.id)
-
-      if (attempt === 2) {
-        return NextResponse.json(
-          { error: issuedError?.message || 'Unable to issue comp tickets' },
-          { status: 500 }
-        )
-      }
-      continue
+    if (!issuedError && issuedTickets && issuedTickets.length === quantity) {
+      return NextResponse.json({
+        success: true,
+        batchReference,
+        issuedCount: issuedTickets.length,
+        tickets: issuedTickets.map((row) => ({ ticket_id: row.id, ticket_code: row.ticket_code })),
+      })
     }
 
-    return NextResponse.json({
-      success: true,
-      batchReference,
-      issuedCount: issuedTickets.length,
-      tickets: issuedTickets.map((row) => ({ ticket_id: row.id, ticket_code: row.ticket_code })),
-    })
+    if (attempt === 2) {
+      return NextResponse.json(
+        { error: issuedError?.message || 'Unable to issue comp tickets' },
+        { status: 500 }
+      )
+    }
   }
 
-  return NextResponse.json({ error: 'Ticket inventory changed during request. Please retry.' }, { status: 409 })
+  return NextResponse.json({ error: 'Unable to issue comp tickets. Please retry.' }, { status: 500 })
 }

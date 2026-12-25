@@ -524,7 +524,7 @@ export default function EventTicketsPage() {
           <h2 className="text-lg font-semibold">Comp Tickets</h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          Generate free guest-list codes against a plan's remaining inventory. Comp tickets scan at the gate like paid tickets but never count as revenue.
+          Generate free guest-list codes. Comp tickets scan at the gate like paid tickets but never count as revenue or use up sellable inventory.
         </p>
 
         <div className="grid gap-3 md:grid-cols-4">
