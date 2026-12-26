@@ -120,6 +120,9 @@ export default function AdminEventsPage() {
     setCompError(null)
     setCompMessage(null)
     setGeneratedCodes([])
+    setCompTickets([])
+    setCompRecipientName('')
+    setCompRecipientPhone('')
 
     const ticketsRes = await fetch(`/api/organizer/event/${eventId}/comp-tickets`, { cache: 'no-store' })
     const ticketsPayload = await ticketsRes.json().catch(() => ({}))
@@ -314,7 +317,15 @@ export default function AdminEventsPage() {
                 </button>
 
                 <button
-                  onClick={() => (compEventId === event.id ? setCompEventId(null) : void loadCompPanel(event.id))}
+                  onClick={() => {
+                    if (compEventId === event.id) {
+                      setCompEventId(null)
+                      setCompTickets([])
+                      setGeneratedCodes([])
+                    } else {
+                      void loadCompPanel(event.id)
+                    }
+                  }}
                   className="min-h-10 px-3 py-2 text-sm rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 hover:bg-purple-500/30"
                 >
                   {compEventId === event.id ? "Close Comp" : "Comp Tickets"}
