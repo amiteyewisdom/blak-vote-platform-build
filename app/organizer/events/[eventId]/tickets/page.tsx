@@ -196,16 +196,20 @@ export default function EventTicketsPage() {
 
     setLoading(true)
     const res = await fetchWithAuth(`/api/tickets/create?eventId=${eventId}`)
-    const payload = await res.json()
+    const payload = await res.json().catch(() => null)
 
-    if (!res.ok) {
-      setError(composeApiError(payload, 'Unable to load ticket plans'))
+    if (!res.ok || !payload) {
+      setError(
+        payload?.error
+          ? composeApiError(payload, 'Unable to load ticket plans')
+          : `Unable to load ticket plans (HTTP ${res.status})`
+      )
       setTicketPlans([])
       setLoading(false)
       return
     }
 
-    setTicketPlans(payload.ticketPlans || [])
+    setTicketPlans(payload?.ticketPlans || [])
     setError(null)
     setLoading(false)
   }
@@ -241,21 +245,32 @@ export default function EventTicketsPage() {
           quantity: Number(form.quantity),
         }
 
-    const res = await fetchWithAuth('/api/tickets/create', {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    let payload: any = null
+    try {
+      const res = await fetchWithAuth('/api/tickets/create', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
 
-    const payload = await res.json()
-    setSaving(false)
+      payload = await res.json().catch(() => null)
+      setSaving(false)
 
-    if (!res.ok) {
-      setError(composeApiError(payload, 'Unable to save ticket plan'))
+      if (!res.ok) {
+        setError(
+          payload?.error
+            ? composeApiError(payload, 'Unable to save ticket plan')
+            : `Unable to save ticket plan (HTTP ${res.status})`
+        )
+        return
+      }
+    } catch (err) {
+      setSaving(false)
+      setError(err instanceof Error ? err.message : 'Unable to save ticket plan')
       return
     }
 
-    setFeedback(payload.message || (editingPlanId ? 'Ticket plan updated' : 'Ticket plan created'))
+    setFeedback(payload?.message || (editingPlanId ? 'Ticket plan updated' : 'Ticket plan created'))
     resetForm()
     await fetchTicketPlans()
   }
@@ -283,15 +298,19 @@ export default function EventTicketsPage() {
       body: JSON.stringify({ ticketId }),
     })
 
-    const payload = await res.json()
+    const payload = await res.json().catch(() => null)
     setDeletingId(null)
 
     if (!res.ok) {
-      setError(composeApiError(payload, 'Unable to delete ticket plan'))
+      setError(
+        payload?.error
+          ? composeApiError(payload, 'Unable to delete ticket plan')
+          : `Unable to delete ticket plan (HTTP ${res.status})`
+      )
       return
     }
 
-    setFeedback(payload.message || 'Ticket plan deleted')
+    setFeedback(payload?.message || 'Ticket plan deleted')
     if (editingPlanId === ticketId) {
       resetForm()
     }
