@@ -109,6 +109,7 @@ export async function GET() {
 
   // Per-plan ticket breakdown: sold (paid) vs comp (guest list) counts.
   const ticketBreakdownByEventId = new Map<string, Array<{ name: string; sold: number; comp: number }>>()
+  const ticketPlanCountByEventId = new Map<string, number>()
   if (eventIds.length > 0) {
     const planRows = await fetchAllRows((from, to) =>
       adminSupabase
@@ -152,6 +153,7 @@ export async function GET() {
 
     for (const plan of (planRows || []) as Array<{ id: string; event_id: string; name?: string | null; sold_count?: number | null }>) {
       const eventKey = String(plan.event_id)
+      ticketPlanCountByEventId.set(eventKey, (ticketPlanCountByEventId.get(eventKey) ?? 0) + 1)
       const list = ticketBreakdownByEventId.get(eventKey) || []
       list.push({
         name: String(plan.name || 'Ticket'),
@@ -240,6 +242,7 @@ export async function GET() {
       total_withdrawn: totalWithdrawn,
       available_withdrawal_balance: availableWithdrawalBalance,
       ticket_breakdown: ticketBreakdownByEventId.get(String(event.id)) || [],
+      ticket_plan_count: ticketPlanCountByEventId.get(String(event.id)) ?? 0,
       admin_profit: adminProfit,
       profiles: profile
         ? {

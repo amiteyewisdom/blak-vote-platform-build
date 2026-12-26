@@ -31,6 +31,7 @@ type AdminEvent = {
   available_withdrawal_balance?: number | null
   admin_profit?: number | null
   ticket_breakdown?: Array<{ name: string; sold: number; comp: number }> | null
+  ticket_plan_count?: number | null
   organizer_id?: string | null
   created_at?: string | null
   profiles?: OrganizerProfile | null
@@ -316,20 +317,22 @@ export default function AdminEventsPage() {
                   {processingId === event.id ? "Processing..." : "Delete"}
                 </button>
 
-                <button
-                  onClick={() => {
-                    if (compEventId === event.id) {
-                      setCompEventId(null)
-                      setCompTickets([])
-                      setGeneratedCodes([])
-                    } else {
-                      void loadCompPanel(event.id)
-                    }
-                  }}
-                  className="min-h-10 px-3 py-2 text-sm rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 hover:bg-purple-500/30"
-                >
-                  {compEventId === event.id ? "Close Comp" : "Comp Tickets"}
-                </button>
+                {(event.ticket_plan_count ?? 0) > 0 && (
+                  <button
+                    onClick={() => {
+                      if (compEventId === event.id) {
+                        setCompEventId(null)
+                        setCompTickets([])
+                        setGeneratedCodes([])
+                      } else {
+                        void loadCompPanel(event.id)
+                      }
+                    }}
+                    className="min-h-10 px-3 py-2 text-sm rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-300 hover:bg-purple-500/30"
+                  >
+                    {compEventId === event.id ? "Close Comp" : "Comp Tickets"}
+                  </button>
+                )}
               </div>
 
               {compEventId === event.id && (
