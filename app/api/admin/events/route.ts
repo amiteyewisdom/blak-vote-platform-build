@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 import { createClient as createServerClient } from "@/lib/supabase/server"
 import { requireRole } from "@/lib/api-auth"
+import { fetchAllRows } from "@/lib/supabase/fetch-all"
 
 type EventRow = {
   id: string
@@ -106,6 +107,46 @@ export async function GET() {
     }
   }
 
+  // Per-plan ticket breakdown: sold (paid) vs comp (guest list) counts.
+  const ticketBreakdownByEventId = new Map<string, Array<{ name: string; sold: number; comp: number }>>()
+  if (eventIds.length > 0) {
+    const planRows = await fetchAllRows((from, to) =>
+      adminSupabase
+        .from('tickets')
+        .select('id, event_id, name, sold_count')
+        .in('event_id', eventIds)
+        .eq('ticket_kind', 'plan')
+        .range(from, to)
+    )
+
+    const compRows = await fetchAllRows((from, to) =>
+      adminSupabase
+        .from('tickets')
+        .select('event_id, parent_ticket_id')
+        .in('event_id', eventIds)
+        .eq('ticket_kind', 'issued')
+        .like('payment_reference', 'COMP-%')
+        .range(from, to)
+    )
+
+    const compCountByPlanId = new Map<string, number>()
+    for (const row of (compRows || []) as Array<{ parent_ticket_id?: string | null }>) {
+      const key = String(row.parent_ticket_id || '')
+      if (key) compCountByPlanId.set(key, (compCountByPlanId.get(key) ?? 0) + 1)
+    }
+
+    for (const plan of (planRows || []) as Array<{ id: string; event_id: string; name?: string | null; sold_count?: number | null }>) {
+      const eventKey = String(plan.event_id)
+      const list = ticketBreakdownByEventId.get(eventKey) || []
+      list.push({
+        name: String(plan.name || 'Ticket'),
+        sold: toNumber(plan.sold_count),
+        comp: compCountByPlanId.get(String(plan.id)) ?? 0,
+      })
+      ticketBreakdownByEventId.set(eventKey, list)
+    }
+  }
+
   const userMap = new Map<string, UserRow>()
   const organizerToUserMap = new Map<string, string>()
 
@@ -183,6 +224,7 @@ export async function GET() {
       total_revenue: totalRevenue,
       total_withdrawn: totalWithdrawn,
       available_withdrawal_balance: availableWithdrawalBalance,
+      ticket_breakdown: ticketBreakdownByEventId.get(String(event.id)) || [],
       admin_profit: adminProfit,
       profiles: profile
         ? {

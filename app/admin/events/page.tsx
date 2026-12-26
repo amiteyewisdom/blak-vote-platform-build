@@ -36,6 +36,7 @@ type AdminEvent = {
   total_withdrawn?: number | null
   available_withdrawal_balance?: number | null
   admin_profit?: number | null
+  ticket_breakdown?: Array<{ name: string; sold: number; comp: number }> | null
   organizer_id?: string | null
   created_at?: string | null
   profiles?: OrganizerProfile | null
@@ -289,6 +290,22 @@ export default function AdminEventsPage() {
                   <p className="font-semibold text-blue-400">{formatGHS(event.admin_profit)}</p>
                 </div>
               </div>
+
+              {Array.isArray(event.ticket_breakdown) && event.ticket_breakdown.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {event.ticket_breakdown.map((plan) => (
+                    <span
+                      key={plan.name}
+                      className="inline-flex items-center rounded-full border border-border bg-background/50 px-2.5 py-1 text-xs"
+                    >
+                      <span className="font-semibold">{plan.name}</span>
+                      <span className="ml-1.5 text-muted-foreground">
+                        {plan.sold} sold{plan.comp > 0 ? ` · ${plan.comp} comp` : ''}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 {isLiveEventStatus(event.status) && (

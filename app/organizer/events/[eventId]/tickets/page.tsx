@@ -15,6 +15,7 @@ type TicketPlan = {
   totalQuantity: number
   soldCount: number
   usedCount: number
+  compCount: number
   remainingQuantity: number
   grossRevenue: number
   netRevenue: number
@@ -627,7 +628,7 @@ export default function EventTicketsPage() {
                   </div>
                   <div className="text-left md:text-right">
                     <p className="font-semibold">Remaining: {plan.remainingQuantity}</p>
-                    <p className="text-sm text-muted-foreground">Used: {plan.usedCount}</p>
+                    <p className="text-sm text-muted-foreground">Used: {plan.usedCount} · Comp: {plan.compCount || 0}</p>
                   </div>
                 </div>
 
@@ -638,7 +639,10 @@ export default function EventTicketsPage() {
                   </div>
                   <div className="rounded-xl border border-border p-3">
                     <p className="text-muted-foreground">Sold</p>
-                    <p className="mt-1 font-semibold">{plan.soldCount}</p>
+                    <p className="mt-1 font-semibold">
+                      {plan.soldCount}
+                      {plan.compCount > 0 && <span className="text-muted-foreground font-normal"> +{plan.compCount} comp</span>}
+                    </p>
                   </div>
                   <div className="rounded-xl border border-border p-3">
                     <p className="text-muted-foreground">Gross Revenue</p>

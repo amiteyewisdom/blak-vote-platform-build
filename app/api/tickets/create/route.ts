@@ -279,11 +279,12 @@ export async function GET(req: NextRequest) {
     const normalizedPlans = plans || []
     const planIds = normalizedPlans.map((plan) => plan.id)
     let usedCounts = new Map<string, number>()
+    let compCounts = new Map<string, number>()
 
     if (planIds.length > 0) {
       const { data: issuedRows, error: issuedError } = await supabase
         .from('tickets')
-        .select('parent_ticket_id, usage_status')
+        .select('parent_ticket_id, usage_status, payment_reference')
         .in('parent_ticket_id', planIds)
         .eq('ticket_kind', 'issued')
 
@@ -296,12 +297,17 @@ export async function GET(req: NextRequest) {
       }
 
       usedCounts = new Map<string, number>()
+      compCounts = new Map<string, number>()
       for (const row of issuedRows || []) {
+        const key = String(row.parent_ticket_id || '')
+        if (String(row.payment_reference || '').startsWith('COMP-')) {
+          compCounts.set(key, (compCounts.get(key) ?? 0) + 1)
+          continue
+        }
         if (String(row.usage_status || 'unused').toLowerCase() !== 'used') {
           continue
         }
 
-        const key = String(row.parent_ticket_id || '')
         usedCounts.set(key, (usedCounts.get(key) ?? 0) + 1)
       }
     }
@@ -319,6 +325,7 @@ export async function GET(req: NextRequest) {
         totalQuantity,
         soldCount,
         usedCount: usedCounts.get(plan.id) ?? 0,
+        compCount: compCounts.get(plan.id) ?? 0,
         remainingQuantity,
         grossRevenue,
         netRevenue: Number((grossRevenue - platformFees).toFixed(2)),
