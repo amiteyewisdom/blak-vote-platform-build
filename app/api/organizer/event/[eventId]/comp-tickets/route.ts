@@ -78,47 +78,41 @@ export async function POST(
   const adminSupabase = ctx.adminSupabase!
 
   const body = await req.json().catch(() => ({}))
-  const planId = String(body.planId || '').trim()
   const quantity = Math.floor(Number(body.quantity))
+  const passName = typeof body.passName === 'string' && body.passName.trim()
+    ? body.passName.trim().slice(0, 80)
+    : 'General Admission'
   const recipientName = typeof body.recipientName === 'string' ? body.recipientName.trim() : ''
   const recipientPhone = typeof body.recipientPhone === 'string' ? body.recipientPhone.trim() : ''
   const recipientEmail = typeof body.recipientEmail === 'string' ? body.recipientEmail.trim() : ''
 
-  if (!planId) {
-    return NextResponse.json({ error: 'Missing planId' }, { status: 400 })
-  }
   if (!Number.isFinite(quantity) || quantity < 1 || quantity > MAX_COMP_QUANTITY) {
     return NextResponse.json({ error: `Quantity must be between 1 and ${MAX_COMP_QUANTITY}` }, { status: 400 })
   }
 
-  const { data: plan, error: planError } = await adminSupabase
-    .from('tickets')
-    .select('id, event_id, name, price, admin_fee, quantity, sold_count, reserved_count, ticket_kind, ticket_type')
-    .eq('id', planId)
+  // Verify the event exists (and is owned, for organizers) before issuing.
+  const { data: eventRow, error: eventError } = await adminSupabase
+    .from('events')
+    .select('id')
+    .eq('id', eventId)
     .maybeSingle()
 
-  if (planError || !plan) {
-    return NextResponse.json({ error: 'Ticket plan not found' }, { status: 404 })
-  }
-  if (String(plan.event_id) !== String(eventId)) {
-    return NextResponse.json({ error: 'Plan does not belong to this event' }, { status: 400 })
-  }
-  if (String(plan.ticket_kind || 'issued') !== 'plan') {
-    return NextResponse.json({ error: 'Only ticket plans can issue comp tickets' }, { status: 400 })
+  if (eventError || !eventRow) {
+    return NextResponse.json({ error: 'Event not found' }, { status: 404 })
   }
 
-  // Comp tickets are standalone guest-list passes: they do not consume plan
-  // inventory, bump sold_count, or affect sellable capacity in any way.
+  // Comp tickets are standalone general-admission guest passes: no plan, no
+  // inventory, no sold_count — they only need a valid event to attach to.
   const batchReference = `${COMP_REFERENCE_PREFIX}${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
   const nowIso = new Date().toISOString()
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const issuedRows = Array.from({ length: quantity }, () => ({
-      event_id: plan.event_id,
-      parent_ticket_id: plan.id,
+      event_id: eventId,
+      parent_ticket_id: null,
       ticket_kind: 'issued',
       ticket_type: 'free',
-      name: plan.name,
+      name: passName,
       price: 0,
       quantity: 1,
       admin_fee: 0,

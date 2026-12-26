@@ -130,9 +130,24 @@ export async function GET() {
     )
 
     const compCountByPlanId = new Map<string, number>()
-    for (const row of (compRows || []) as Array<{ parent_ticket_id?: string | null }>) {
-      const key = String(row.parent_ticket_id || '')
-      if (key) compCountByPlanId.set(key, (compCountByPlanId.get(key) ?? 0) + 1)
+    const generalCompCountByEventId = new Map<string, number>()
+    for (const row of (compRows || []) as Array<{ event_id?: string | null; parent_ticket_id?: string | null }>) {
+      const planKey = String(row.parent_ticket_id || '')
+      if (planKey) {
+        compCountByPlanId.set(planKey, (compCountByPlanId.get(planKey) ?? 0) + 1)
+      } else {
+        const eventKey = String(row.event_id || '')
+        if (eventKey) generalCompCountByEventId.set(eventKey, (generalCompCountByEventId.get(eventKey) ?? 0) + 1)
+      }
+    }
+
+    for (const eventId of eventIds.map(String)) {
+      const generalCount = generalCompCountByEventId.get(eventId) ?? 0
+      if (generalCount > 0) {
+        const list = ticketBreakdownByEventId.get(eventId) || []
+        list.push({ name: 'Comp Pass', sold: 0, comp: generalCount })
+        ticketBreakdownByEventId.set(eventId, list)
+      }
     }
 
     for (const plan of (planRows || []) as Array<{ id: string; event_id: string; name?: string | null; sold_count?: number | null }>) {

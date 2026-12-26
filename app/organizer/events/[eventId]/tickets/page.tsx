@@ -74,7 +74,7 @@ export default function EventTicketsPage() {
   const [verificationError, setVerificationError] = useState<string | null>(null)
   const [isOffline, setIsOffline] = useState(false)
 
-  const [compPlanId, setCompPlanId] = useState('')
+  const [compPassName, setCompPassName] = useState('General Admission')
   const [compQuantity, setCompQuantity] = useState('10')
   const [compRecipientName, setCompRecipientName] = useState('')
   const [compRecipientPhone, setCompRecipientPhone] = useState('')
@@ -312,11 +312,6 @@ export default function EventTicketsPage() {
   }, [eventId])
 
   const generateCompTickets = async () => {
-    if (!compPlanId) {
-      setCompError('Select a ticket plan first')
-      return
-    }
-
     setCompBusy(true)
     setCompError(null)
     setCompFeedback(null)
@@ -326,7 +321,7 @@ export default function EventTicketsPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        planId: compPlanId,
+        passName: compPassName || undefined,
         quantity: Number(compQuantity),
         recipientName: compRecipientName || undefined,
         recipientPhone: compRecipientPhone || undefined,
@@ -525,22 +520,11 @@ export default function EventTicketsPage() {
           <h2 className="text-lg font-semibold">Comp Tickets</h2>
         </div>
         <p className="text-sm text-muted-foreground">
-          Generate free guest-list codes. Comp tickets scan at the gate like paid tickets but never count as revenue or use up sellable inventory.
+          Generate free general-admission guest passes. They scan at the gate like paid tickets but are not tied to any ticket plan, never count as revenue, and don't use up sellable inventory.
         </p>
 
         <div className="grid gap-3 md:grid-cols-4">
-          <select
-            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm"
-            value={compPlanId}
-            onChange={(e) => setCompPlanId(e.target.value)}
-          >
-            <option value="">Select plan...</option>
-            {ticketPlans.map((plan) => (
-              <option key={plan.id} value={plan.id}>
-                {plan.name} ({plan.remainingQuantity} left)
-              </option>
-            ))}
-          </select>
+          <DSInput className="bg-surface" value={compPassName} onChange={(e) => setCompPassName(e.target.value)} placeholder="Pass name (e.g. General Admission)" />
           <DSInput className="bg-surface" value={compQuantity} onChange={(e) => setCompQuantity(e.target.value)} placeholder="Quantity" type="number" min="1" />
           <DSInput className="bg-surface" value={compRecipientName} onChange={(e) => setCompRecipientName(e.target.value)} placeholder="Recipient name (optional)" />
           <DSInput className="bg-surface" value={compRecipientPhone} onChange={(e) => setCompRecipientPhone(e.target.value)} placeholder="Recipient phone (optional)" />
@@ -553,7 +537,7 @@ export default function EventTicketsPage() {
         )}
 
         <div className="flex flex-wrap gap-3">
-          <DSPrimaryButton onClick={generateCompTickets} disabled={compBusy || !compPlanId} className="px-5 py-3">
+          <DSPrimaryButton onClick={generateCompTickets} disabled={compBusy} className="px-5 py-3">
             {compBusy ? 'Generating...' : 'Generate Comp Codes'}
           </DSPrimaryButton>
           {generatedCodes.length > 0 && (

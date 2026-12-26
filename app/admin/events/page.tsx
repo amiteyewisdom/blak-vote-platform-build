@@ -10,12 +10,6 @@ type OrganizerProfile = {
   email?: string | null
 }
 
-type CompTicketPlan = {
-  id: string
-  name: string
-  remainingQuantity?: number
-}
-
 type CompTicket = {
   id: string
   ticket_code: string
@@ -51,8 +45,7 @@ export default function AdminEventsPage() {
   const [createdFrom, setCreatedFrom] = useState('')
   const [createdTo, setCreatedTo] = useState('')
   const [compEventId, setCompEventId] = useState<string | null>(null)
-  const [compPlans, setCompPlans] = useState<CompTicketPlan[]>([])
-  const [compPlanId, setCompPlanId] = useState('')
+  const [compPassName, setCompPassName] = useState('General Admission')
   const [compQuantity, setCompQuantity] = useState('10')
   const [compRecipientName, setCompRecipientName] = useState('')
   const [compRecipientPhone, setCompRecipientPhone] = useState('')
@@ -127,20 +120,8 @@ export default function AdminEventsPage() {
     setCompError(null)
     setCompMessage(null)
     setGeneratedCodes([])
-    setCompPlanId('')
 
-    const [plansRes, ticketsRes] = await Promise.all([
-      fetch(`/api/tickets/create?eventId=${eventId}`, { cache: 'no-store' }),
-      fetch(`/api/organizer/event/${eventId}/comp-tickets`, { cache: 'no-store' }),
-    ])
-
-    const plansPayload = await plansRes.json().catch(() => ({}))
-    if (plansRes.ok) {
-      setCompPlans(Array.isArray(plansPayload?.ticketPlans) ? plansPayload.ticketPlans : [])
-    } else {
-      setCompError(plansPayload?.error || 'Unable to load ticket plans')
-    }
-
+    const ticketsRes = await fetch(`/api/organizer/event/${eventId}/comp-tickets`, { cache: 'no-store' })
     const ticketsPayload = await ticketsRes.json().catch(() => ({}))
     if (ticketsRes.ok) {
       setCompTickets(Array.isArray(ticketsPayload?.compTickets) ? ticketsPayload.compTickets : [])
@@ -148,10 +129,6 @@ export default function AdminEventsPage() {
   }
 
   const generateCompTickets = async (eventId: string) => {
-    if (!compPlanId) {
-      setCompError('Select a ticket plan first')
-      return
-    }
     setCompBusy(true)
     setCompError(null)
     setCompMessage(null)
@@ -161,7 +138,7 @@ export default function AdminEventsPage() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        planId: compPlanId,
+        passName: compPassName || undefined,
         quantity: Number(compQuantity),
         recipientName: compRecipientName || undefined,
         recipientPhone: compRecipientPhone || undefined,
@@ -349,18 +326,12 @@ export default function AdminEventsPage() {
                   <p className="text-sm font-semibold">Generate comp (guest list) tickets</p>
 
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <select
-                      value={compPlanId}
-                      onChange={(e) => setCompPlanId(e.target.value)}
+                    <input
+                      value={compPassName}
+                      onChange={(e) => setCompPassName(e.target.value)}
+                      placeholder="Pass name (e.g. General Admission)"
                       className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
-                    >
-                      <option value="">Select plan...</option>
-                      {compPlans.map((plan) => (
-                        <option key={plan.id} value={plan.id}>
-                          {plan.name}{typeof plan.remainingQuantity === 'number' ? ` (${plan.remainingQuantity} left)` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <input
                       type="number"
                       min="1"
@@ -391,7 +362,7 @@ export default function AdminEventsPage() {
 
                   <button
                     onClick={() => generateCompTickets(event.id)}
-                    disabled={compBusy || !compPlanId}
+                    disabled={compBusy}
                     className="min-h-10 px-4 py-2 text-sm rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
                   >
                     {compBusy ? 'Generating...' : 'Generate Comp Codes'}
